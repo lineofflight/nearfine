@@ -1,0 +1,57 @@
+name: Request a bookseller
+description: Suggest a bookshop, marketplace or publisher's shop for Near Fine to search.
+title: "Add bookseller: "
+labels: ["bookseller-request"]
+body:
+  - type: markdown
+    attributes:
+      value: >
+        Before opening a request, check the current list at https://nearfine.com/booksellers
+        to see whether the shop is already searched.
+
+  - type: input
+    id: name
+    attributes:
+      label: Bookseller name
+      placeholder: "e.g. Daunt Books"
+    validations:
+      required: true
+
+  - type: input
+    id: url
+    attributes:
+      label: Website URL
+      placeholder: "https://example.com"
+    validations:
+      required: true
+
+  - type: input
+    id: countries
+    attributes:
+      label: Countries served
+      description: Where the shop is based and where it ships (if you know).
+      placeholder: "e.g. UK, ships internationally"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: stock
+    attributes:
+      label: What they sell
+      multiple: true
+      options:
+        - New print books
+        - Used or antiquarian books
+        - Ebooks
+        - Audiobooks
+        - Publisher's own catalogue
+    validations:
+      required: false
+
+  - type: textarea
+    id: notes
+    attributes:
+      label: Notes
+      description: Anything else worth knowing (specialties, language, affiliate programme, API or feed).
+    validations:
+      required: false

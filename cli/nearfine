@@ -1,0 +1,212 @@
+#!/usr/bin/env python3
+"""Command-line client for Near Fine (https://nearfine.com)."""
+
+import argparse
+import json
+import sys
+import urllib.error
+import urllib.parse
+import urllib.request
+
+API_URL = "https://nearfine.com/api/v3/search"
+USER_AGENT = "nearfine-cli/1.0 (+https://github.com/lineofflight/nearfine)"
+
+
+def build_parser():
+    parser = argparse.ArgumentParser(
+        prog="nearfine",
+        description="Search 180+ booksellers across 50+ countries via Near Fine.",
+    )
+    parser.add_argument(
+        "query",
+        nargs="+",
+        help="ISBN, or title and author keywords (with optional criteria such as 'first edition', 'signed', 'ebook', or 'under £15')",
+    )
+    parser.add_argument(
+        "-c",
+        "--country",
+        default="US",
+        help="Buyer country as an ISO 3166-1 alpha-2 code (default: US)",
+    )
+    parser.add_argument(
+        "-s",
+        "--seller",
+        action="append",
+        default=[],
+        help="Filter to matching booksellers (repeatable, e.g. --seller abe --seller ebay)",
+    )
+    parser.add_argument(
+        "-l",
+        "--limit",
+        type=int,
+        default=15,
+        help="Maximum number of offers to display; 0 for all (default: 15)",
+    )
+    parser.add_argument(
+        "--json",
+        action="store_true",
+        help="Print the raw JSON response from /api/v3/search",
+    )
+    return parser
+
+
+def fetch_search(query, country, sellers):
+    params = [("query", query), ("country", country.upper())]
+    for seller in sellers:
+        params.append(("seller", seller))
+    url = f"{API_URL}?{urllib.parse.urlencode(params)}"
+    request = urllib.request.Request(
+        url,
+        headers={
+            "Accept": "application/json",
+            "User-Agent": USER_AGENT,
+        },
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            return json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as exc:
+        body = exc.read().decode("utf-8", errors="replace").strip()
+        retry = exc.headers.get("Retry-After")
+        detail = f"HTTP {exc.code}"
+        if retry:
+            detail += f" (retry after {retry}s)"
+        if body:
+            try:
+                parsed = json.loads(body)
+                msg = parsed.get("error") or parsed.get("message")
+                if msg:
+                    detail += f": {msg}"
+            except json.JSONDecodeError:
+                pass
+        sys.stderr.write(f"nearfine: {detail}\n")
+        sys.exit(1)
+    except (urllib.error.URLError, TimeoutError) as exc:
+        sys.stderr.write(f"nearfine: request failed: {exc}\n")
+        sys.exit(1)
+
+
+def format_amount(amount, currency):
+    if amount is None:
+        return ""
+    return f"{currency} {amount:.2f}"
+
+
+def format_price(offer):
+    price = offer.get("price")
+    shipping = offer.get("shipping")
+    currency = offer.get("currency", "")
+    buyer_price = offer.get("buyer_price")
+    buyer_shipping = offer.get("buyer_shipping")
+    buyer_currency = offer.get("buyer_currency")
+    condition = offer.get("condition", "")
+    is_digital = condition in ("ebook", "audiobook")
+
+    if buyer_price is not None and buyer_currency and buyer_currency != currency:
+        if is_digital:
+            return f"~{format_amount(buyer_price, buyer_currency)} ({format_amount(price, currency)})"
+        if buyer_shipping is not None:
+            total = buyer_price + buyer_shipping
+            if buyer_shipping == 0:
+                return f"~{format_amount(total, buyer_currency)} (free shipping, {format_amount(price, currency)})"
+            return (
+                f"~{format_amount(total, buyer_currency)} "
+                f"({format_amount(price, currency)} + {shipping:.2f} shipping)"
+            )
+        return f"~{format_amount(buyer_price, buyer_currency)} (+ shipping, {format_amount(price, currency)})"
+
+    if is_digital:
+        return format_amount(price, currency)
+    if shipping is None:
+        return f"{format_amount(price, currency)} (+ shipping)"
+    if shipping == 0:
+        return f"{format_amount(price, currency)} (free shipping)"
+    total = price + shipping
+    return f"{format_amount(total, currency)} ({price:.2f} + {shipping:.2f} shipping)"
+
+
+def format_condition(offer):
+    grade = offer.get("grade")
+    condition = offer.get("condition")
+    if grade:
+        return grade
+    if condition:
+        return condition
+    return ""
+
+
+def print_results(data, limit):
+    query = data.get("query", "")
+    country = data.get("country", "")
+    criteria = data.get("criteria") or {}
+    offers = data.get("offers") or []
+    sources = data.get("sources") or []
+    search_url = data.get("search_url")
+
+    header = f"Near Fine: {query} [{country}]"
+    if criteria.get("summary"):
+        header += f" ({criteria['summary']})"
+    print(header)
+
+    if not offers:
+        print("\nNo offers found.")
+    else:
+        shown = offers if limit <= 0 else offers[:limit]
+        print()
+        for index, offer in enumerate(shown, start=1):
+            price_str = format_price(offer)
+            cond_str = format_condition(offer)
+            seller = offer.get("seller") or offer.get("source") or "Unknown seller"
+            title = offer.get("title") or ""
+            author = offer.get("author")
+            publisher = offer.get("publisher")
+            year = offer.get("year")
+            url = offer.get("url") or ""
+
+            meta_parts = [part for part in [cond_str, seller] if part]
+            print(f"{index:>2}. {price_str} | {' | '.join(meta_parts)}")
+
+            book_line = title
+            if author:
+                book_line += f", by {author}"
+            edition_bits = [str(bit) for bit in (publisher, year) if bit]
+            if edition_bits:
+                book_line += f" ({', '.join(edition_bits)})"
+            if book_line:
+                print(f"    {book_line}")
+            if url:
+                print(f"    {url}")
+
+        print()
+        if limit > 0 and len(offers) > limit:
+            print(f"Showing {limit} of {len(offers)} offers (use --limit 0 for all).")
+        else:
+            print(f"Showing {len(offers)} offers.")
+
+    ok_sources = [s for s in sources if not s.get("error")]
+    failed_sources = [s for s in sources if s.get("error")]
+    summary = f"{len(ok_sources)} booksellers answered"
+    if failed_sources:
+        summary += f", {len(failed_sources)} failed or timed out"
+    print(summary + ".")
+    if search_url:
+        print(f"Full search: {search_url}")
+
+
+def main(argv=None):
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if args.limit < 0:
+        parser.error("--limit must be 0 or greater")
+
+    query = " ".join(args.query)
+    data = fetch_search(query, args.country, args.seller)
+
+    if args.json:
+        print(json.dumps(data, indent=2, ensure_ascii=False))
+    else:
+        print_results(data, args.limit)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,60 @@
+name: Bug report
+description: Report a wrong price, broken link, MCP or API problem, or Bookplate issue.
+title: "Bug: "
+labels: ["bug"]
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Website search
+        - MCP server
+        - JSON API (/api/v3/search)
+        - Bookplates
+        - CLI
+        - Agent Skill
+        - Alerts
+        - Other
+    validations:
+      required: true
+
+  - type: input
+    id: query
+    attributes:
+      label: Query or ISBN
+      placeholder: "e.g. 9780141439518"
+    validations:
+      required: false
+
+  - type: input
+    id: country
+    attributes:
+      label: Buyer country
+      placeholder: "e.g. GB, US, NL"
+    validations:
+      required: false
+
+  - type: input
+    id: url
+    attributes:
+      label: Near Fine URL or affected page
+      placeholder: "https://nearfine.com/search?..."
+    validations:
+      required: false
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened
+      description: Describe what you saw and what you expected instead.
+    validations:
+      required: true
+
+  - type: textarea
+    id: details
+    attributes:
+      label: Extra details
+      description: Client or browser version, assistant name, error output or screenshots if relevant.
+    validations:
+      required: false
